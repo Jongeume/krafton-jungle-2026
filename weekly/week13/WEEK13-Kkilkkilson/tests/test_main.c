@@ -6,15 +6,30 @@
 int main(int argc, char **argv) {
     const test_case_t tests[] = {
         {"spec contract", test_spec_contract},
+        {"static MIME types", test_static_mime},
+        {"static path decoding", test_static_decode},
         {"config defaults and cleanup", test_config_defaults},
         {"config options", test_config_options},
         {"config invalid arguments", test_config_errors},
+        {"config name", test_config_name},
         {"config workers and queue", test_config_pool_options},
+        {"config route", test_config_route},
         {"pool full rejection and cleanup", test_pool_rejects_when_full_and_cleans_up},
         {"pool rejects bad sizes", test_pool_create_rejects_bad_sizes},
         {"read and absolute deadline", test_net_read_deadline},
         {"write all with small send buffer", test_net_write_all},
-        {"write absolute deadline", test_net_write_deadline}};
+        {"write absolute deadline", test_net_write_deadline},
+        {"http valid requests", test_http_valid_requests},
+        {"http split head needs more", test_http_need_more},
+        {"http 400 cases", test_http_bad_request},
+        {"http 411 413 417 501 505", test_http_status_codes},
+        {"http 414 431 limits", test_http_limits},
+        {"http response headers", test_http_response_headers},
+        {"http read request", test_http_read_request},
+        {"http upstream response", test_http_upstream_response},
+        {"http hop-by-hop headers", test_http_hop_by_hop},
+        {"proxy route matching", test_proxy_match_route},
+        {"proxy round robin", test_proxy_round_robin}};
     bool force_failure = false;
     if (argc == 2 && strcmp(argv[1], "--self-test-failure") == 0) {
         force_failure = true;
