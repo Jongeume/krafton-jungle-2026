@@ -1,0 +1,147 @@
+<!-- 원문 L1–108 -->
+{% extends "base.html" %}
+{% block title %}오늘의 퀴즈 · DailyDrop{% endblock %}
+{% block content %}
+
+<!-- ===== [데모 전용] 날짜 이동 바 — ⚠️ 배포 전 제거 ===== -->
+<div class="alert alert-warning d-flex align-items-center justify-content-center gap-3 mb-4 py-2">
+  <span class="fw-bold">데모 기능</span>
+  <form method="post" action="{{ url_for('demo.shift_day') }}" class="d-inline m-0">
+    <input type="hidden" name="days" value="-1">
+    <button class="btn btn-sm btn-outline-dark">◀ 이전 날</button>
+  </form>
+  <span class="badge text-bg-dark fs-6">오늘: {{ date }}</span>
+  <form method="post" action="{{ url_for('demo.shift_day') }}" class="d-inline m-0">
+    <input type="hidden" name="days" value="1">
+    <button class="btn btn-sm btn-outline-dark">다음 날 ▶</button>
+  </form>
+  <form method="post" action="{{ url_for('demo.reset_solve') }}" class="d-inline m-0">
+    <button class="btn btn-sm btn-danger">풀이 초기화</button>
+  </form>
+  <form method="post" action="{{ url_for('demo.reset') }}" class="d-inline m-0">
+    <button class="btn btn-sm btn-success text-decoration-none">날짜 리셋</button>
+  </form>
+</div>
+
+<div class="row g-4">
+
+  <!-- ===== 중앙: 퀴즈 헤더 ===== -->
+  <div class="col-lg-8">
+    <div class="card p-3 mb-3">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <h4 class="mb-1 fw-bold">오늘의 퀴즈</h4>
+          <small class="text-muted">매일 하나의 개발 상식을 5개의 힌트로 맞혀보세요!</small>
+        </div>
+        <span class="text-muted">{{ date }}</span>
+      </div>
+    </div>
+
+    <!-- ===== 중앙: 퀴즈 메인 ===== -->
+    <div class="card p-4 mb-3" style="border:1px solid #c7c9e0;">
+      {% if problem %}
+      <div class="mb-4">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <h5 class="mb-0">{{ problem.title }}</h5>
+          <span class="badge text-bg-secondary text-uppercase">{{ problem.difficulty }}</span>
+        </div>
+        <p class="fs-4 mb-0 fw-bold">Q. {{ problem.question }}</p>
+      </div>
+
+      <div class="text-center mb-3">
+        <!-- 힌트 헤더 -->
+        <div class="mb-3 d-flex justify-content-between">
+          <span class="badge rounded-pill text-bg-light border px-3 py-2 fs-6">
+            힌트 <span id="hint-count">{{ solve.hints_used }}</span>/{{ problem.hints|length }}
+          </span>
+        </div>
+        <div id="hint-list" data-total="{{ problem.hints|length }}">
+          {% for hint in problem.hints[:solve.hints_used] %}
+          <div class="d-flex align-items-center gap-4 p-2 mb-2 rounded" style="background:#f1f2f9;">
+            <span class="d-inline-flex align-items-center justify-content-center rounded-circle flex-shrink-0 fw-bold"
+              style="width:32px; height:32px; background-color:var(--brand); color:#fff;">{{ loop.index }}</span>
+            <span>{{ hint.text }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <form id="answer-form" class="d-flex gap-2 mb-2"
+        data-solved="{{ 'true' if solve.status == 'solved' else 'false' }}">
+        <input id="answer-input" class="form-control form-control-lg flex-grow-1" placeholder="정답을 입력하세요"
+          autocomplete="off">
+        <button type="submit" class="btn btn-lg px-3 flex-shrink-0"
+          style="background-color:var(--brand); border-color:var(--brand); color:#fff;">제출하기</button>
+      </form>
+      <div id="result" class="mb-2">
+        {% if solve.status == 'solved' %}
+        <div class="alert alert-success mb-0">🎉 이미 오늘 문제를 풀었어요! 점수 <b>{{ solve.score }}</b>점</div>
+        {% endif %}
+      </div>
+      <hr>
+      <button id="hint-btn" class="btn btn-primary w-100 p-3">다음 힌트 열기</button>
+      {% else %}
+      <div class="alert alert-warning mb-0 text-center">오늘 낼 문제가 없어요 (문제 pool이 비었습니다).</div>
+      {% endif %}
+    </div>
+
+    <div class="card p-3 mb-3 text-center text-muted">
+      <b>게임 방법</b><br><small>힌트 확인 › 정답 입력 › 정답 확인 › 랭킹 경쟁</small>
+    </div>
+    <div class="card p-3 text-center text-muted">
+      <small><b>TIP</b> — 힌트는 최대 5개까지 공개됩니다. 신중하게 추리해보세요!</small>
+    </div>
+  </div>
+
+  <!-- ===== 우측: 랭킹 + 통계 [팀원 B 작업 영역] ===== -->
+  <div class="col-lg-4">
+    <!-- 랭킹: 1분 폴링 (확정) -->
+    <div class="card p-3 mb-3" style="border:2px solid #c7c9e0;">
+      {% include "ranking/side_panel/_ranking_panel.html" %}
+    </div>
+    <div class="card p-3" style="border:2px solid #c7c9e0;">
+      {% include "ranking/side_panel/_stats_panel.html" %}
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+
+<!-- 원문 L112–140 -->
+    var total = parseInt($('#hint-list').data('total'), 10) || 0;
+
+    function showDone() {
+      $('#hint-btn').prop('disabled', true).removeClass('btn-primary').addClass('btn-light border text-secondary').html('<i class="bi bi-lock-fill me-2"></i>모든 힌트 공개 완료');
+    }
+
+    if ((parseInt($('#hint-count').text(), 10) || 0) >= total) showDone();
+
+    // 이미 푼 문제면 로드 시점에 잠금 (새로고침해도 재도전 방지)
+    var solved = String($('#answer-form').data('solved')) === 'true';
+    if (solved) {
+      $('#answer-input, #answer-form button[type="submit"], #hint-btn').prop('disabled', true);
+    }
+
+    $('#hint-btn').on('click', function () {
+      $.post('{{ url_for("quiz.hint") }}', function (res) {
+        if (!res.success) return showDone();
+
+        var n = (parseInt($('#hint-count').text(), 10) || 0) + 1;
+        var $row = $('<div class="d-flex align-items-center gap-4 p-2 mb-2 rounded" style="background:#f1f2f9;">'
+          + '<span class="d-inline-flex align-items-center justify-content-center rounded-circle flex-shrink-0 fw-bold" style="width:32px;height:32px;background-color:var(--brand);color:#fff;">' + n + '</span>'
+          + '<span class="js-hint-text"></span></div>');
+        $row.find('.js-hint-text').text(res.message);
+        $('#hint-list').append($row);
+        $('#hint-count').text(n);
+
+        if (n >= total) showDone();
+      });
+    });
+
+<!-- 원문 L166–167 -->
+              + '<span class="d-inline-flex align-items-center justify-content-center rounded-circle flex-shrink-0 fw-bold" style="width:32px;height:32px;background-color:var(--brand);color:#fff;">' + n + '</span>'
+              + '<span class="js-hint-text"></span></div>'
+
+<!-- 원문 L170 -->
+            $row.find('.js-hint-text').text(res.message);

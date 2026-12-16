@@ -6,5 +6,5 @@
 
 | 주차 | 활동일 | 주요 작업 |
 |---|---|---|
-| [11주차 · 미니 React](week11/README.md) | 11.06–11.11 | 가상 DOM 갱신과 오목 화면의 렌더링 비교 |
-| [12주차 · 미니 Redis와 미니 DBMS](week12/README.md) | 11.13–11.19 | 키 만료와 재시작 복구, B+ 트리 조회 |
+| [11주차 · 미니 React](week11/README.md) · [코드](week11/code/README.md) | 11.06–11.11 | 가상 DOM 갱신과 오목 화면의 렌더링 비교 |
+| [12주차 · 미니 Redis와 미니 DBMS](week12/README.md) · [코드](week12/code/README.md) | 11.13–11.19 | 키 만료와 재시작 복구, B+ 트리 조회 |

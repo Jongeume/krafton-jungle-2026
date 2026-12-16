@@ -55,18 +55,20 @@ krafton-jungle-2026/
 
 ## 주차별 협업 기록
 
+**코드**에서 직접 작성한 소스와 테스트를 볼 수 있습니다. 공유 파일은 작성 구간과 원문을 함께 표시했습니다. Pintos는 원본 라이선스의 재배포 제한에 따라 **원문 줄**에서 제 변경 내용을 확인할 수 있습니다.
+
 Jongeume 계정으로 외부 저장소 6개에 **풀 리퀘스트(Pull Request, PR) 62건**을 보냈고 **59건이 병합됐습니다**. 다른 사람이 소유한 저장소 5개에서 49건 중 47건, 해커톤 조직 저장소에서 13건 중 12건이 병합됐습니다.
 
 | 주차 · 프로젝트 | 주요 작업 | PR 작성 | 병합 | 이슈 작성 | 팀원 PR 승인 |
 |---|---|---:|---:|---:|---:|
-| [1주차 · DailyDrop](weekly/week1/README.md) | 회원 인증과 날짜별 퀴즈 배정 | 18 | 18 | 0 | 0 |
-| [7주차 · Pintos · 스레드](weekly/week7/README.md) | 잠든 스레드 깨우기와 락별 우선순위 복원 | 5 | 4 | 2 | 8 |
-| [9주차 · Pintos · 지연 로딩과 초기 스택](weekly/week09-10/week9/README.md) | 실행 파일의 지연 로딩과 초기 스택 구성 | 5 | 5 | 0 | 1 |
-| [10주차 · Pintos · 복제와 메모리 회수](weekly/week09-10/week10/README.md) | 프로세스 복제, 파일 매핑 해제와 스왑 인 | 12 | 12 | 0 | 0 |
-| [11주차 · 미니 React](weekly/week11-12/week11/README.md) | 가상 DOM 갱신과 오목 화면의 렌더링 비교 | 0 | 0 | 22 | 1 |
-| [12주차 · 미니 Redis와 미니 DBMS](weekly/week11-12/week12/README.md) | 키 만료와 재시작 복구, B+ 트리 조회 | 1 | 0 | 8 | 1 |
-| [13주차 · 미니 웹서버와 리버스 프록시](weekly/week13/README.md) | 연결 큐, 안전한 종료와 요청 분산 검증 | 8 | 8 | 2 | 12 |
-| [13주차 · 해커톤 · Pathfinder](weekly/week13/pathfinder/README.md) | 청년 정책의 신청 시점 판정, 추천과 공고 대조 | 13 | 12 | 0 | 0 |
+| [1주차 · DailyDrop](weekly/week1/README.md) · [코드](weekly/week1/code/README.md) | 회원 인증과 날짜별 퀴즈 배정 | 18 | 18 | 0 | 0 |
+| [7주차 · Pintos · 스레드](weekly/week7/README.md) · [원문 줄](weekly/week7/code/README.md) | 잠든 스레드 깨우기와 락별 우선순위 복원 | 5 | 4 | 2 | 8 |
+| [9주차 · Pintos · 지연 로딩과 초기 스택](weekly/week09-10/week9/README.md) · [원문 줄](weekly/week09-10/week9/code/README.md) | 실행 파일의 지연 로딩과 초기 스택 구성 | 5 | 5 | 0 | 1 |
+| [10주차 · Pintos · 복제와 메모리 회수](weekly/week09-10/week10/README.md) · [원문 줄](weekly/week09-10/week10/code/README.md) | 프로세스 복제, 파일 매핑 해제와 스왑 인 | 12 | 12 | 0 | 0 |
+| [11주차 · 미니 React](weekly/week11-12/week11/README.md) · [코드](weekly/week11-12/week11/code/README.md) | 가상 DOM 갱신과 오목 화면의 렌더링 비교 | 0 | 0 | 22 | 1 |
+| [12주차 · 미니 Redis와 미니 DBMS](weekly/week11-12/week12/README.md) · [코드](weekly/week11-12/week12/code/README.md) | 키 만료와 재시작 복구, B+ 트리 조회 | 1 | 0 | 8 | 1 |
+| [13주차 · 미니 웹서버와 리버스 프록시](weekly/week13/README.md) · [코드](weekly/week13/code/README.md) | 연결 큐, 안전한 종료와 요청 분산 검증 | 8 | 8 | 2 | 12 |
+| [13주차 · 해커톤 · Pathfinder](weekly/week13/pathfinder/README.md) · [코드](weekly/week13/pathfinder/code/README.md) | 청년 정책의 신청 시점 판정, 추천과 공고 대조 | 13 | 12 | 0 | 0 |
 | **합계** | | **62** | **59** | **34** | **23** |
 
 2026년 정글 과제 기준입니다. 날짜는 한국 시간 기준 첫 활동일과 마지막 활동일입니다. 발표일에 마무리한 작업은 해당 과제에 포함했습니다. 병합 수는 각 PR의 대상 브랜치 기준입니다. 팀 변경을 모아 올린 PR도 포함하므로 기능 수와는 다릅니다.
