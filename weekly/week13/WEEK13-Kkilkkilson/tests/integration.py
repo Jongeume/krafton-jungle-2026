@@ -1,5 +1,7 @@
 """Process/TCP contract tests; no HTTP framework or external dependency."""
 import argparse
+import json
+import shutil
 from contextlib import contextmanager
 from email.utils import parsedate_to_datetime
 import os
@@ -153,7 +155,7 @@ class FirstResponseTests(unittest.TestCase):
 
     def test_other_requests_are_404_in_bootstrap(self):
         with running_server(self.root) as port:
-            for line in (b"GET /missing HTTP/1.1", b"POST / HTTP/1.1", b"GET /?v=1 HTTP/1.1"):
+            for line in (b"GET /missing HTTP/1.1", b"GET /?v=1 HTTP/1.1"):
                 with self.subTest(line=line):
                     status, headers, body = request(port, (line + b"\r\nHost: localhost\r\n\r\n",))
                     self.assertEqual(status, "HTTP/1.1 404 Not Found")
@@ -209,7 +211,7 @@ class FirstResponseTests(unittest.TestCase):
 
     def test_header_limit_and_recovery(self):
         with running_server(self.root) as port:
-            status, headers, _ = request(port, (b"G" * 16384,))
+            status, headers, _ = request(port, (b"GET / HTTP/1.1\r\nHost: h\r\nX: " + b"v" * 16384,))
             self.assertEqual(status, "HTTP/1.1 431 Request Header Fields Too Large")
             self.assert_server_header(headers, port)
             self.assert_html(request(port), port)
@@ -354,6 +356,362 @@ class ConcurrencyTests(unittest.TestCase):
                 with running_server(self.root, extra_args=args) as port:
                     status, _, _ = request(port)
                     self.assertEqual(status, OK_STATUS)
+
+
+class HttpParsingTests(unittest.TestCase):
+    """Parser errors over a real socket (docs/spec.md "HTTP 범위와 한도")."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory(prefix="mini-webserver-test-")
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        (self.root / "index.html").write_bytes(b"<h1>ok</h1>\n")
+
+    def assert_standard_headers(self, headers, port, body):
+        self.assertEqual(headers["Server"], f"server-{port}")
+        self.assertIsNotNone(parsedate_to_datetime(headers["Date"]))
+        self.assertEqual(int(headers["Content-Length"]), len(body))
+        self.assertIn(headers["Connection"], ("close", "keep-alive"))
+
+    def test_error_codes_close_the_connection(self):
+        host = b"Host: h\r\n"
+        cases = {
+            400: [b"GET / HTTP/1.1\r\n\r\n", b"GET http://h/ HTTP/1.1\r\n" + host + b"\r\n",
+                  b"GET / HTTP/1.1\r\n" + host + b" folded\r\n\r\n",
+                  b"GET / HTTP/1.1\r\n" + host + host + b"\r\n",
+                  b"POST / HTTP/1.1\r\n" + host + b"Content-Length: 1x\r\n\r\n",
+                  b"POST / HTTP/1.1\r\n" + host + b"Content-Length: 1\r\nContent-Length: 2\r\n\r\n"],
+            411: [b"POST / HTTP/1.1\r\n" + host + b"\r\n"],
+            414: [b"GET /" + b"a" * 9000 + b" HTTP/1.1\r\n" + host + b"\r\n"],
+            417: [b"GET / HTTP/1.1\r\n" + host + b"Expect: 200-ok\r\n\r\n"],
+            431: [b"GET / HTTP/1.1\r\n" + host + b"".join(b"X%d: v\r\n" % i for i in range(70)) + b"\r\n"],
+            501: [b"PUT / HTTP/1.1\r\n" + host + b"\r\n",
+                  b"POST / HTTP/1.1\r\n" + host + b"Transfer-Encoding: chunked\r\n\r\n"],
+            505: [b"GET / HTTP/2.0\r\n" + host + b"\r\n"],
+        }
+        with running_server(self.root) as port:
+            for code, requests in cases.items():
+                for raw in requests:
+                    with self.subTest(code=code, raw=raw[:40]):
+                        with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+                            client.sendall(raw)
+                            status, headers, body = read_response(client)  # EOF means closed
+                        self.assertTrue(status.startswith(f"HTTP/1.1 {code} "), status)
+                        self.assertEqual(headers["Connection"], "close")
+                        self.assertIn(f"<h1>{code} ".encode(), body)
+                        self.assert_standard_headers(headers, port, body)
+            self.assertEqual(request(port)[0], "HTTP/1.1 200 OK")
+
+    def test_post_405_has_allow_and_reads_body(self):
+        with running_server(self.root) as port:
+            status, headers, body = request(
+                port, (b"POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\n\r\nhel", b"lo"))
+            self.assertEqual(status, "HTTP/1.1 405 Method Not Allowed")
+            self.assertEqual(headers["Allow"], "GET, HEAD")
+            self.assert_standard_headers(headers, port, body)
+
+    def test_head_root_matches_get_without_body(self):
+        with running_server(self.root) as port:
+            get = request(port)
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+                client.sendall(b"HEAD / HTTP/1.1\r\nHost: x\r\n\r\n")
+                status, headers, body = read_response(client)
+            self.assertEqual(status, "HTTP/1.1 200 OK")
+            self.assertEqual(headers["Content-Length"], get[1]["Content-Length"])
+            self.assertGreater(int(headers["Content-Length"]), 0)
+            self.assertEqual(body, b"")
+
+    def test_head_has_no_body(self):
+        with running_server(self.root) as port:
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+                client.sendall(b"HEAD /missing HTTP/1.1\r\nHost: h\r\n\r\n")
+                status, headers, body = read_response(client)
+            self.assertEqual(status, "HTTP/1.1 404 Not Found")
+            self.assertGreater(int(headers["Content-Length"]), 0)
+            self.assertEqual(body, b"")
+
+    def test_oversized_body_gets_413_before_body_is_sent(self):
+        with running_server(self.root) as port:
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+                client.sendall(b"POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 1048577\r\n\r\n")
+                status, headers, _ = read_response(client)  # we never sent the body
+            self.assertTrue(status.startswith("HTTP/1.1 413 "), status)
+            self.assertEqual(headers["Connection"], "close")
+
+    def test_body_at_the_limit_is_read(self):
+        with running_server(self.root) as port:
+            body = b"x" * 1048576
+            head = b"POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 1048576\r\n\r\n"
+            self.assertEqual(request(port, (head, body))[0], "HTTP/1.1 405 Method Not Allowed")
+
+    def test_expect_100_continue_comes_first(self):
+        with running_server(self.root) as port:
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+                client.sendall(b"POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r\n"
+                               b"Expect: 100-continue\r\n\r\n")
+                self.assertEqual(client.recv(1024), b"HTTP/1.1 100 Continue\r\n\r\n")
+                client.sendall(b"data")
+                status, _, _ = read_response(client)
+            self.assertEqual(status, "HTTP/1.1 405 Method Not Allowed")
+
+    def test_expect_other_value_is_417_without_100(self):
+        with running_server(self.root) as port:
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+                client.sendall(b"POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r\nExpect: nope\r\n\r\n")
+                status, _, _ = read_response(client)
+            self.assertTrue(status.startswith("HTTP/1.1 417 "), status)
+
+
+class DynamicEndpointTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory(prefix="mini-webserver-test-")
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+
+    def post(self, port, body, extra=b""):
+        head = b"POST /api/echo HTTP/1.1\r\nHost: h\r\nContent-Length: %d\r\n" % len(body)
+        return request(port, (head + extra + b"\r\n" + body,))
+
+    def test_whoami_json_and_head(self):
+        with running_server(self.root, extra_args=("--name", 'a"b')) as port:
+            status, headers, body = request(port, (b"GET /api/whoami?x=1 HTTP/1.1\r\nHost: h\r\n\r\n",))
+            self.assertEqual(status, "HTTP/1.1 200 OK")
+            self.assertEqual(headers["Content-Type"], "application/json")
+            self.assertEqual(json.loads(body), {"name": 'a"b', "port": port})
+            status, headers, body = request(port, (b"HEAD /api/whoami HTTP/1.1\r\nHost: h\r\n\r\n",))
+            self.assertEqual(status, "HTTP/1.1 200 OK")
+            self.assertEqual(int(headers["Content-Length"]), len(json.dumps({"name": 'a"b', "port": port}, separators=(",", ":"))) + 1)
+            self.assertEqual(body, b"")
+
+    def test_default_name_is_server_port(self):
+        with running_server(self.root) as port:
+            _, _, body = request(port, (b"GET /api/whoami HTTP/1.1\r\nHost: h\r\n\r\n",))
+            self.assertEqual(json.loads(body), {"name": f"server-{port}", "port": port})
+
+    def test_echo_is_byte_exact(self):
+        with running_server(self.root) as port:
+            for body in (bytes(range(256)) * 40, "한글 🎉".encode(), b""):
+                status, headers, got = self.post(port, body)
+                self.assertEqual(status, "HTTP/1.1 200 OK")
+                self.assertEqual(got, body)
+                self.assertEqual(int(headers["Content-Length"]), len(body))
+                self.assertEqual(headers["Content-Type"], "application/octet-stream")
+
+    def test_echo_content_type_is_copied(self):
+        with running_server(self.root) as port:
+            _, headers, _ = self.post(port, b"{}", b"content-type: application/json; charset=x\r\n")
+            self.assertEqual(headers["Content-Type"], "application/json; charset=x")
+
+    def test_wrong_methods_get_405_with_allow(self):
+        with running_server(self.root) as port:
+            for line, allow in ((b"GET /api/echo", "POST"), (b"HEAD /api/echo", "POST"),
+                                (b"POST /api/whoami", "GET, HEAD")):
+                status, headers, body = request(
+                    port, (line + b" HTTP/1.1\r\nHost: h\r\nContent-Length: 0\r\n\r\n",))
+                self.assertEqual(status, "HTTP/1.1 405 Method Not Allowed", line)
+                self.assertEqual(headers["Allow"], allow)
+                if line.startswith(b"HEAD"):
+                    self.assertEqual(body, b"")
+
+    def test_other_api_paths_fall_through_to_404(self):
+        with running_server(self.root) as port:
+            for path in (b"/api/nope", b"/api/echo/", b"/api/"):
+                status, _, _ = request(port, (b"GET " + path + b" HTTP/1.1\r\nHost: h\r\n\r\n",))
+                self.assertEqual(status, "HTTP/1.1 404 Not Found", path)
+
+    @unittest.skipUnless(shutil.which("curl"), "curl not installed")
+    def test_curl_large_post_has_no_continue_delay(self):
+        data = Path(self.directory.name) / "big.bin"
+        data.write_bytes(b"x" * (1024 * 1024 - 100))
+        with running_server(self.root) as port:
+            started = time.monotonic()
+            out = subprocess.run(
+                ["curl", "-s", "-H", "Expect: 100-continue", "--data-binary", f"@{data}",
+                 f"http://127.0.0.1:{port}/api/echo"], capture_output=True, timeout=10, check=True)
+            self.assertLess(time.monotonic() - started, 0.9)
+            self.assertEqual(out.stdout, data.read_bytes())
+
+    def test_name_longer_than_63_bytes_is_argument_error(self):
+        for name in ("a" * 64, ""):
+            result = subprocess.run([str(BINARY), "--name", name, "--root", str(self.root)],
+                                    capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 2)
+        with running_server(self.root, extra_args=("--name", "n" * 63)):
+            pass
+
+
+def read_one_response(client):
+    """One response framed by Content-Length; the connection stays open."""
+    data = bytearray()
+    while b"\r\n\r\n" not in data:
+        chunk = client.recv(65536)
+        if not chunk:
+            raise AssertionError(f"Closed before a complete head: {bytes(data[:200])!r}")
+        data.extend(chunk)
+    head, _, body = bytes(data).partition(b"\r\n\r\n")
+    lines = head.decode("ascii").split("\r\n")
+    headers = dict(line.split(": ", 1) for line in lines[1:])
+    body = bytearray(body)
+    while len(body) < int(headers["Content-Length"]):
+        chunk = client.recv(65536)
+        if not chunk:
+            raise AssertionError("Closed in the middle of the body")
+        body.extend(chunk)
+    return lines[0], headers, bytes(body)
+
+
+@contextmanager
+def fake_backend(reply):
+    """Backend that records each raw request (head + Content-Length body), answers `reply`
+    and closes. Yields (port, received)."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    listener.settimeout(0.1)
+    received = []
+    stop = threading.Event()
+
+    def serve():
+        while not stop.is_set():
+            try:
+                conn, _ = listener.accept()
+            except socket.timeout:
+                continue
+            with conn:
+                conn.settimeout(5)
+                data = bytearray()
+                while b"\r\n\r\n" not in data:
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+                head = bytes(data).partition(b"\r\n\r\n")[0]
+                length = 0
+                for line in head.split(b"\r\n")[1:]:
+                    name, _, value = line.partition(b":")
+                    if name.strip().lower() == b"content-length":
+                        length = int(value)
+                while len(data) < len(head) + 4 + length:
+                    data.extend(conn.recv(65536))
+                received.append(bytes(data))
+                conn.sendall(reply)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        yield listener.getsockname()[1], received
+    finally:
+        stop.set()
+        thread.join(timeout=3)
+        listener.close()
+
+
+class ProxyTests(unittest.TestCase):
+    """One route, one backend (docs/spec.md "Reverse Proxy")."""
+
+    REPLY = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory(prefix="mini-webserver-proxy-")
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        (self.root / "index.html").write_bytes(b"<h1>front</h1>\n")
+
+    def proxy_to(self, backend_port):
+        return running_server(self.root, extra_args=("--route", f"/api/=127.0.0.1:{backend_port}"))
+
+    def test_whoami_and_echo_go_through_the_backend(self):
+        with running_server(self.root, extra_args=("--name", "backend-a")) as backend:
+            with self.proxy_to(backend) as proxy:
+                status, headers, body = request(
+                    proxy, (b"GET /api/whoami HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n",))
+                self.assertEqual(status, OK_STATUS)
+                self.assertEqual(headers["Content-Type"], "application/json")
+                self.assertEqual(json.loads(body), {"name": "backend-a", "port": backend})
+                status, headers, empty = request(
+                    proxy, (b"HEAD /api/whoami HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n",))
+                self.assertEqual((status, empty), (OK_STATUS, b""))
+                self.assertEqual(int(headers["Content-Length"]), len(body))
+                payload = bytes(range(256)) * 64 + "한글 🎉".encode()
+                status, headers, body = request(proxy, (
+                    b"POST /api/echo HTTP/1.1\r\nHost: h\r\nConnection: close\r\n"
+                    b"Content-Length: %d\r\n\r\n" % len(payload) + payload,))
+                self.assertEqual((status, body), (OK_STATUS, payload))
+                self.assertEqual(headers["Content-Type"], "application/octet-stream")
+
+    def test_request_is_rewritten_for_the_backend(self):
+        # HTTP/1.0 in, HTTP/1.1 out. (A 1.0 client also never gets 100 Continue.)
+        raw = (b"POST /api/echo HTTP/1.0\r\nHost: front.example:8080\r\n"
+               b"Connection: close, X-Hop\r\nKeep-Alive: timeout=5\r\nProxy-Connection: keep-alive\r\n"
+               b"TE: trailers\r\nTrailer: X-T\r\nUpgrade: websocket\r\nX-Hop: secret\r\n"
+               b"Expect: 100-continue\r\nX-Forwarded-For: 6.6.6.6\r\nX-Keep: yes\r\n"
+               b"Content-Length: 5\r\n\r\nhello")
+        with fake_backend(self.REPLY) as (backend, received):
+            with self.proxy_to(backend) as proxy:
+                status, _, body = request(proxy, (raw,))
+        self.assertEqual((status, body), (OK_STATUS, b"ok"))
+        self.assertEqual(len(received), 1)
+        head, _, sent_body = received[0].partition(b"\r\n\r\n")
+        lines = head.decode("ascii").split("\r\n")
+        self.assertEqual(lines[0], "POST /api/echo HTTP/1.1")
+        names = [line.split(":", 1)[0].lower() for line in lines[1:]]
+        for hop in ("keep-alive", "proxy-connection", "te", "trailer", "upgrade", "x-hop", "expect"):
+            self.assertNotIn(hop, names)
+        for single in ("host", "connection", "x-forwarded-for", "content-length"):
+            self.assertEqual(names.count(single), 1, single)
+        headers = dict(line.split(": ", 1) for line in lines[1:])
+        self.assertEqual(headers["Host"], "front.example:8080")
+        self.assertEqual(headers["Connection"], "close")
+        self.assertEqual(headers["X-Forwarded-For"], "127.0.0.1")
+        self.assertEqual(headers["Content-Length"], "5")
+        self.assertEqual(headers["X-Keep"], "yes")
+        self.assertEqual(sent_body, b"hello")
+
+    def test_path_and_query_are_forwarded_unchanged(self):
+        targets = [b"/api/a%20b/./c?x=1&y=%2F", b"/api/?", b"/api/x?q=a?b&", b"/api/%ED%95%9C"]
+        with fake_backend(self.REPLY) as (backend, received):
+            with self.proxy_to(backend) as proxy:
+                for target in targets:
+                    status, _, _ = request(
+                        proxy, (b"GET " + target + b" HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n",))
+                    self.assertEqual(status, OK_STATUS)
+        self.assertEqual([r.split(b"\r\n", 1)[0] for r in received],
+                         [b"GET " + t + b" HTTP/1.1" for t in targets])
+
+    def test_one_keep_alive_connection_carries_several_requests(self):
+        with running_server(self.root, extra_args=("--name", "backend-a")) as backend:
+            with self.proxy_to(backend) as proxy:
+                with socket.create_connection(("127.0.0.1", proxy), timeout=5) as client:
+                    for _ in range(3):
+                        client.sendall(b"GET /api/whoami HTTP/1.1\r\nHost: h\r\n\r\n")
+                        status, headers, body = read_one_response(client)
+                        self.assertEqual(status, OK_STATUS)
+                        self.assertEqual(headers["Connection"], "keep-alive")
+                        self.assertEqual(json.loads(body)["name"], "backend-a")
+                    client.sendall(b"POST /api/echo HTTP/1.1\r\nHost: h\r\nContent-Length: 3\r\n"
+                                   b"Connection: close\r\n\r\nbye")
+                    status, headers, body = read_response(client)  # EOF: closed after this one
+                self.assertEqual((status, body), (OK_STATUS, b"bye"))
+                self.assertEqual(headers["Connection"], "close")
+
+    def test_dead_backend_is_502_and_unrouted_paths_stay_local(self):
+        with self.proxy_to(free_port()) as proxy:
+            status, headers, body = request(
+                proxy, (b"GET /api/whoami HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n",))
+            self.assertEqual(status, "HTTP/1.1 502 Bad Gateway")
+            self.assertEqual(int(headers["Content-Length"]), len(body))
+            self.assertEqual(headers["Server"], f"server-{proxy}")
+            status, _, body = request(proxy)
+            self.assertEqual((status, body), (OK_STATUS, b"<h1>front</h1>\n"))
+
+    def test_invalid_route_is_argument_error(self):
+        for route in ("api/=127.0.0.1:8001", "/api/", "/api/=127.0.0.1", "/api/=127.0.0.1:",
+                      "/api/=127.0.0.1:0", "/api/=127.0.0.1:65536", "/api/=:8001",
+                      "=127.0.0.1:8001", "/api/=127.0.0.1:80x"):
+            with self.subTest(route=route):
+                result = subprocess.run([str(BINARY), "--root", str(self.root), "--route", route],
+                                        capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(b"usage:", result.stderr)
+                assert_no_sanitizer_errors(result.stderr.decode())
 
 
 if __name__ == "__main__":
