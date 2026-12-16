@@ -7,7 +7,8 @@
 
 ```
 krafton-jungle-2026/
-├── weekly/                          # 주차별 과제 코드
+├── weekly/                          # 주차별 과제 코드 · 협업 기록
+│   ├── week1/                       # DailyDrop
 │   ├── week02-03/                   # 자료구조 & 알고리즘 (Python)
 │   │   ├── week2/
 │   │   │   ├── 1. basic/            # 기본 15문제
@@ -24,8 +25,17 @@ krafton-jungle-2026/
 │   ├── week5/                       # C 메모리 버그 gdb 디버깅
 │   │   ├── challenges/              # 01_use_after_free ~ 20_vector_stale_pointer
 │   │   └── scripts/
-│   └── week6/
-│       └── malloc-lab/              # 동적 메모리 할당기 구현 (Dev Container 포함)
+│   ├── week6/
+│   │   └── malloc-lab/              # 동적 메모리 할당기 구현 (Dev Container 포함)
+│   ├── week7/                       # Pintos 스레드
+│   ├── week09-10/                   # Pintos 가상 메모리
+│   │   ├── week9/
+│   │   └── week10/
+│   ├── week11-12/                   # 미니 React · Redis · DBMS
+│   │   ├── week11/
+│   │   └── week12/
+│   └── week13/                      # 미니 웹서버 · 리버스 프록시
+│       └── pathfinder/              # 청년 정책 해커톤
 ├── study-notes/                     # 책 · 개념 공부 노트
 │   └── csapp/
 │       └── 09-virtual-memory/       # CS:APP 9장 가상메모리 (9.1 ~ 9.6.3)
@@ -42,6 +52,24 @@ krafton-jungle-2026/
 | [`weekly/week5`](weekly/week5) | C | 20 | 메모리 버그를 gdb 로 찾고 고치기 (분석 README 01 ~ 07) |
 | [`weekly/week6`](weekly/week6) | C | — | malloc-lab 진행 중 — Dev Container 로 `-m32` 빌드 환경 준비 |
 | [`study-notes/csapp`](study-notes/csapp) | — | — | CS:APP 9장 9.1 ~ 9.6.3 (9.7 ~ 9.11 예정) |
+
+## 주차별 협업 기록
+
+Jongeume 계정으로 외부 저장소 6개에 **풀 리퀘스트(Pull Request, PR) 62건**을 보냈고 **59건이 병합됐습니다**. 다른 사람이 소유한 저장소 5개에서 49건 중 47건, 해커톤 조직 저장소에서 13건 중 12건이 병합됐습니다.
+
+| 주차 · 프로젝트 | 주요 작업 | PR 작성 | 병합 | 이슈 작성 | 팀원 PR 승인 |
+|---|---|---:|---:|---:|---:|
+| [1주차 · DailyDrop](weekly/week1/README.md) | 회원 인증과 날짜별 퀴즈 배정 | 18 | 18 | 0 | 0 |
+| [7주차 · Pintos · 스레드](weekly/week7/README.md) | 잠든 스레드 깨우기와 락별 우선순위 복원 | 5 | 4 | 2 | 8 |
+| [9주차 · Pintos · 지연 로딩과 초기 스택](weekly/week09-10/week9/README.md) | 실행 파일의 지연 로딩과 초기 스택 구성 | 5 | 5 | 0 | 1 |
+| [10주차 · Pintos · 복제와 메모리 회수](weekly/week09-10/week10/README.md) | 프로세스 복제, 파일 매핑 해제와 스왑 인 | 12 | 12 | 0 | 0 |
+| [11주차 · 미니 React](weekly/week11-12/week11/README.md) | 가상 DOM 갱신과 오목 화면의 렌더링 비교 | 0 | 0 | 22 | 1 |
+| [12주차 · 미니 Redis와 미니 DBMS](weekly/week11-12/week12/README.md) | 키 만료와 재시작 복구, B+ 트리 조회 | 1 | 0 | 8 | 1 |
+| [13주차 · 미니 웹서버와 리버스 프록시](weekly/week13/README.md) | 연결 큐, 안전한 종료와 요청 분산 검증 | 8 | 8 | 2 | 12 |
+| [13주차 · 해커톤 · Pathfinder](weekly/week13/pathfinder/README.md) | 청년 정책의 신청 시점 판정, 추천과 공고 대조 | 13 | 12 | 0 | 0 |
+| **합계** | | **62** | **59** | **34** | **23** |
+
+2026년 정글 과제 기준입니다. 날짜는 한국 시간 기준 첫 활동일과 마지막 활동일입니다. 발표일에 마무리한 작업은 해당 과제에 포함했습니다. 병합 수는 각 PR의 대상 브랜치 기준입니다. 팀 변경을 모아 올린 PR도 포함하므로 기능 수와는 다릅니다.
 
 ## 📝 study-notes
 - [CS:APP 9장 가상메모리](study-notes/csapp/09-virtual-memory/README.md) — 절마다 요약 · 비유 · 설명 구조, 9.1 ~ 9.6.3
